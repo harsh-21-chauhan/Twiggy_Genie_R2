@@ -443,7 +443,16 @@ class AuthenticatedMCPASGIApp:
 
         ctx_token = _current_mcp_user_id.set(user_id)
         try:
-            await self.inner(patched_scope, receive, send_with_cors)
+            sm = mcp_server.session_manager
+            if getattr(sm, "_task_group", None) is None:
+                # Serverless ASGI hosts (like Vercel) invoke HTTP requests without entering FastAPI lifespan;
+                # spin up a fresh stateless StreamableHTTP session manager per request automatically.
+                fresh_inner = _build_inner_mcp_starlette()
+                fresh_sm = mcp_server.session_manager
+                async with fresh_sm.run():
+                    await fresh_inner(patched_scope, receive, send_with_cors)
+            else:
+                await self.inner(patched_scope, receive, send_with_cors)
         finally:
             _current_mcp_user_id.reset(ctx_token)
 
